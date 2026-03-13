@@ -1,0 +1,183 @@
+﻿@page "/todo"
+@using TodoSystem.Models
+@using TodoSystem.Services
+@inject TodoService TodoService
+@rendermode InteractiveServer
+
+<div class="container-fluid min-vh-100 bg-dark text-light p-4">
+    <PageTitle>任務監控看板</PageTitle>
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h3 class="fw-bold text-primary"><i class="bi bi-cpu-fill me-2"></i>TODOLIST</h3>
+        <span class="badge bg-secondary">Total: @(items?.Count ?? 0)</span>
+    </div>
+
+    @* 1. 新增任務區域 (卡片化) *@
+    <div class="card bg-secondary text-white mb-4 border-0 shadow">
+        <div class="card-body">
+            <h5 class="card-title mb-3"><i class="bi bi-plus-circle me-2"></i>建立新任務</h5>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <input type="text" class="form-control bg-dark text-white border-secondary" placeholder="任務標題..." @bind="newTodoTitle" />
+                </div>
+                <div class="col-md-6">
+                    <input type="text" class="form-control bg-dark text-white border-secondary" placeholder="詳細描述..." @bind="newTodoDescription" />
+                </div>
+                <div class="col-md-2">
+                    <button class="btn btn-primary w-100 fw-bold" @onclick="CreateTodo">
+                        <i class="bi bi-send-plus"></i> 新增
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* 2. 任務清單區域 (卡片化與狀態標籤) *@
+    @if (items == null)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2">系統載入中...</p>
+        </div>
+    }
+    else if (!items.Any())
+    {
+        <div class="alert alert-dark text-center border-secondary" role="alert">
+            目前無任何監控任務，請由上方建立。
+        </div>
+    }
+    else
+    {
+        <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-4">
+            @foreach (var item in items)
+            {
+                <div class="col">
+                    <div class="card h-100 @(item.IsCompleted ? "bg-opacity-10 bg-success" : "bg-dark") border-secondary shadow-sm">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                @* 狀態標籤 *@
+                                @if (item.IsCompleted)
+                                {
+                                    <span class="badge rounded-pill bg-success text-white">
+                                        <i class="bi bi-check-circle-fill me-1"></i> 已完成
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge rounded-pill bg-warning text-dark">
+                                        <i class="bi bi-clock-history me-1"></i> 執行中
+                                    </span>
+                                }
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" checked="@item.IsCompleted" @onchange="() => ToggleStatus(item)" />
+                                </div>
+                            </div>
+
+                            @if (editingId == item.Id)
+                            {
+                                <input class="form-control form-control-sm mb-2 bg-secondary text-white" @bind="editingTitle" />
+                                <textarea class="form-control form-control-sm mb-2 bg-secondary text-white" @bind="editingDescription"></textarea>
+                                <div class="d-flex gap-2">
+                                    <button class="btn btn-sm btn-success flex-grow-1" @onclick="() => SaveEdit(item)">儲存</button>
+                                    <button class="btn btn-sm btn-outline-light flex-grow-1" @onclick="CancelEdit">取消</button>
+                                </div>
+                            }
+                            else
+                            {
+                                <h5 class="card-title @(item.IsCompleted ? "text-decoration-line-through text-muted" : "text-info")">
+                                    @item.Title
+                                </h5>
+                                <p class="card-text small text-secondary" style="min-height: 40px;">
+                                    @(string.IsNullOrEmpty(item.Description) ? "無描述內容" : item.Description)
+                                </p>
+                                <hr class="border-secondary" />
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <small class="text-muted"><i class="bi bi-calendar3 me-1"></i> @item.CreatedAt.ToString("MM/dd HH:mm")</small>
+                                    <div class="btn-group">
+                                        <button class="btn btn-outline-light btn-sm" @onclick="() => StartEdit(item)"><i class="bi bi-pencil"></i></button>
+                                        <button class="btn btn-outline-danger btn-sm" @onclick="() => DeleteTodo(item.Id)"><i class="bi bi-trash"></i></button>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@* 引入 Bootstrap Icon *@
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+<style>
+    .card {
+        transition: transform 0.2s;
+    }
+
+        .card:hover {
+            transform: translateY(-5px);
+        }
+</style>
+
+@code {
+
+    private List<TodoItem>? items;
+    private string newTodoTitle = "";
+    private string? newTodoDescription = "";
+    private int? editingId = null;
+    private string editingTitle = "";
+    private string? editingDescription = "";
+
+    protected override async Task OnInitializedAsync() => await LoadData();
+    private async Task LoadData() => items = await TodoService.GetAllAsync();
+
+    private async Task CreateTodo()
+    {
+        if (!string.IsNullOrWhiteSpace(newTodoTitle))
+        {
+            await TodoService.AddAsync(new TodoItem
+            {
+                Title = newTodoTitle,
+                Description = newTodoDescription,
+                CreatedAt = DateTime.Now
+            });
+            newTodoTitle = ""; newTodoDescription = "";
+            await LoadData();
+        }
+    }
+
+    private void StartEdit(TodoItem item)
+    {
+        editingId = item.Id;
+        editingTitle = item.Title;
+        editingDescription = item.Description;
+    }
+
+    private void CancelEdit() { editingId = null; }
+
+    private async Task SaveEdit(TodoItem item)
+    {
+        if (!string.IsNullOrWhiteSpace(editingTitle))
+        {
+            item.Title = editingTitle;
+            item.Description = editingDescription;
+            await TodoService.UpdateAsync(item);
+            editingId = null;
+            await LoadData();
+        }
+    }
+
+    private async Task ToggleStatus(TodoItem item)
+    {
+        item.IsCompleted = !item.IsCompleted;
+        await TodoService.UpdateAsync(item);
+        await LoadData();
+    }
+
+    private async Task DeleteTodo(int id)
+    {
+        await TodoService.DeleteAsync(id);
+        await LoadData();
+    }
+}
